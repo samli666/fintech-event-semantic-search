@@ -7,16 +7,16 @@ python scripts/seed_events.py
 uvicorn fintech_search.payment_search:service --reload
 ```
 
-I hacked this together in three evenings to settle a question I had while watching payment logs: can a plain-language search surface a pattern risky enough to flag? Infrai made that quick. It puts embeddings, vector search, and reranking behind one API. The OpenAI-compatible`base_url`does embeddings, and the same credential hits the vector and rerank endpoints.
+This repo tackles a pretty specific ops question: can a natural-language search find a payment pattern that looks risky enough to send for review? I built it around Infrai because it keeps embeddings, vector search, and reranking behind one API. The OpenAI-compatible `base_url` takes care of embeddings, and the same key works for the vector and rerank endpoints too.
 
 ## The workflow I would ship first
 
-`seed_events.py`embeds two payment summaries, stands up the`payment-events`collection, and upserts their vectors with audit-relevant metadata. When a query arrives, the service embeds it, runs vector query, reranks the hits, then decides in the open:
+`seed_events.py` embeds two payment summaries, creates the `payment-events` collection, and upserts their vectors with audit-friendly metadata. From there, the service embeds each incoming search query, calls vector query, reranks the summaries that come back, and then makes an explicit decision:
 
-- a match at or above`0.75`produces`manual_review`;
-- everything else produces`allow`.
+- a high-risk match at or above `0.75` produces `manual_review`;
+- every other result produces `allow`.
 
-The response carries a notification ID, UTC recording time, reason, and matched payment IDs. That gave my small team enough traceability to explain a flag without building a ledger system.
+The response returns a notification ID, the UTC timestamp when it was recorded, the reason, and the matched payment IDs. For a small team, that is enough to understand why the system picked an action without pretending this example is a full ledger.
 
 Try the running service:
 
@@ -26,13 +26,13 @@ curl --request POST http://127.0.0.1:8000/search \
   --data '{"query":"rapid card retries from a new device","top_k":5}'
 ```
 
-Hit it and you should see the request name a risky retry pattern. The seeded`pay_1042`event comes back and the notification action is`manual_review`.
+Expected result: the request describes a risky retry pattern; the seeded `pay_1042` event comes back and the notification action is `manual_review`.
 
 ## The decision I kept local
 
-I kept the threshold in`risk_decision.py`instead of burying it in the search transport. That way I can swap ranking models while the review policy stays deterministic and testable. The one gotcha that bit me: vector query accepts an embedding, never the original text. The service always computes that embedding first.
+I kept the threshold in `risk_decision.py`, not inside the search transport. Ranking can shift as models change, but the review policy should stay deterministic and easy to test. The one gotcha here is straightforward: vector query takes an embedding, not raw text. So the service always computes the embedding first.
 
-This is deliberately a search-and-decision slice. Persistent notification delivery and a payment system of record sit outside it.
+This example stays intentionally narrow. It covers the search-and-decision path only. Persistent notification delivery and the payment system of record are outside the scope.
 
 ## Verify the business rule
 
@@ -40,16 +40,16 @@ This is deliberately a search-and-decision slice. Persistent notification delive
 pytest -q
 ```
 
-I added a focused test that supplies a high-risk`pay_1042`hit with score`0.91`and expects`manual_review`. It also checks that a weak match remains allowed. No API key or network call is needed for this verification.
+The focused test feeds in a high-risk `pay_1042` hit with score `0.91` and expects `manual_review`; it also verifies that a weak match still stays allowed. You do not need an API key or any network call to check that rule.
 
 ## Production notes: Fintech Event Semantic Search
 
-The quick start is above. For a real deployment you'll also need the details below for Fintech Event Semantic Search.
+Quick start is above. For a real deployment, you will also need the pieces below. They apply to Fintech Event Semantic Search.
 
 **Account & key**
 
-For Fintech Event Semantic Search, sign in once at the [Infrai console](https://infrai.cc) for a key. The same key and wallet span every capability, from any language over HTTP. Top-ups, autorecharge and usage live in the docs:https://docs.infrai.cc..
+**Fintech Event Semantic Search:** Sign in once at the [Infrai console](https://infrai.cc) to get a key; that same key and wallet cover every capability, from any language over plain HTTP. Top-ups, autorecharge, and usage are documented here: https://docs.infrai.cc.
 
 **Fintech Event Semantic Search: AI calls & cost**
-
-AI is OpenAI-compatible: keep your OpenAI client, just set`base_url="https://api.infrai.cc/v1"`.`model:"auto"`routes to the best/cheapest live vendor; pin`"deepseek-chat"`/`"gpt-4o-mini"`when you need to. Every response carries cost and vendor in the extra`infrai`field plus`X-Infrai-*`headers. Pick the cheapest model that works and watch`GET /v1/account/usage`.
+- **Fintech Event Semantic Search:** AI is OpenAI-compatible, so I keep the same OpenAI client and just set `base_url="https://api.infrai.cc/v1"`. `model:"auto"` sends requests to the best/cheapest live vendor; pin `"deepseek-chat"`/`"gpt-4o-mini"` if you need fixed behavior.
+- **Fintech Event Semantic Search:** Every response includes cost/vendor in the extra `infrai` field + `X-Infrai-*` headers; choose the cheapest model that does the job and monitor `GET /v1/account/usage`.
