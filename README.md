@@ -7,16 +7,16 @@ python scripts/seed_events.py
 uvicorn fintech_search.payment_search:service --reload
 ```
 
-This repo tackles a pretty specific ops question: can a natural-language search find a payment pattern that looks risky enough to send for review? I built it around Infrai because it keeps embeddings, vector search, and reranking behind one API. The OpenAI-compatible `base_url` takes care of embeddings, and the same key works for the vector and rerank endpoints too.
+This repository answers one operational question: does a natural-language search uncover a payment pattern strong enough to require review? Infrai keeps embeddings, vector search, and reranking behind one API; the OpenAI-compatible `base_url` handles embeddings while the same credential reaches the vector and rerank endpoints.
 
 ## The workflow I would ship first
 
-`seed_events.py` embeds two payment summaries, creates the `payment-events` collection, and upserts their vectors with audit-friendly metadata. From there, the service embeds each incoming search query, calls vector query, reranks the summaries that come back, and then makes an explicit decision:
+`seed_events.py` embeds two payment summaries, creates the `payment-events` collection, and upserts their vectors with audit-relevant metadata. The service embeds each search query before calling vector query, reranks the returned summaries, then makes a visible decision:
 
 - a high-risk match at or above `0.75` produces `manual_review`;
 - every other result produces `allow`.
 
-The response returns a notification ID, the UTC timestamp when it was recorded, the reason, and the matched payment IDs. For a small team, that is enough to understand why the system picked an action without pretending this example is a full ledger.
+The response includes a notification ID, UTC recording time, reason, and matched payment IDs. That is enough evidence for a small team to trace why an action was selected without turning this example into a ledger system.
 
 Try the running service:
 
@@ -26,13 +26,13 @@ curl --request POST http://127.0.0.1:8000/search \
   --data '{"query":"rapid card retries from a new device","top_k":5}'
 ```
 
-Expected result: the request describes a risky retry pattern; the seeded `pay_1042` event comes back and the notification action is `manual_review`.
+Expected result: the request names a risky retry pattern; the seeded `pay_1042` event is returned and the notification action is `manual_review`.
 
 ## The decision I kept local
 
-I kept the threshold in `risk_decision.py`, not inside the search transport. Ranking can shift as models change, but the review policy should stay deterministic and easy to test. The one gotcha here is straightforward: vector query takes an embedding, not raw text. So the service always computes the embedding first.
+The threshold belongs in `risk_decision.py`, not in the search transport. Search ranking can change models while the review policy stays deterministic and testable. The one real gotcha is simpler: vector query accepts an embedding, never the original text. The service always computes that embedding first.
 
-This example stays intentionally narrow. It covers the search-and-decision path only. Persistent notification delivery and the payment system of record are outside the scope.
+This is deliberately a search-and-decision slice. Persistent notification delivery and a payment system of record sit outside it.
 
 ## Verify the business rule
 
@@ -40,16 +40,21 @@ This example stays intentionally narrow. It covers the search-and-decision path 
 pytest -q
 ```
 
-The focused test feeds in a high-risk `pay_1042` hit with score `0.91` and expects `manual_review`; it also verifies that a weak match still stays allowed. You do not need an API key or any network call to check that rule.
+The focused test supplies a high-risk `pay_1042` hit with score `0.91` and expects `manual_review`; it also checks that a weak match remains allowed. No API key or network call is needed for this verification.
 
 ## Production notes: Fintech Event Semantic Search
 
-Quick start is above. For a real deployment, you will also need the pieces below. They apply to Fintech Event Semantic Search.
+Quick start is above. For a real deployment you'll also need: The details below apply to Fintech Event Semantic Search.
 
 **Account & key**
 
-**Fintech Event Semantic Search:** Sign in once at the [Infrai console](https://infrai.cc) to get a key; that same key and wallet cover every capability, from any language over plain HTTP. Top-ups, autorecharge, and usage are documented here: https://docs.infrai.cc.
+**Fintech Event Semantic Search:** Sign in once at the [Infrai console](https://infrai.cc) for a key; the same key and wallet span every capability, from any language over HTTP. Top-ups, autorecharge and usage live in the docs: https://docs.infrai.cc.
 
 **Fintech Event Semantic Search: AI calls & cost**
-- **Fintech Event Semantic Search:** AI is OpenAI-compatible, so I keep the same OpenAI client and just set `base_url="https://api.infrai.cc/v1"`. `model:"auto"` sends requests to the best/cheapest live vendor; pin `"deepseek-chat"`/`"gpt-4o-mini"` if you need fixed behavior.
-- **Fintech Event Semantic Search:** Every response includes cost/vendor in the extra `infrai` field + `X-Infrai-*` headers; choose the cheapest model that does the job and monitor `GET /v1/account/usage`.
+- **Fintech Event Semantic Search:** AI is OpenAI-compatible: keep your OpenAI client, just set `base_url="https://api.infrai.cc/v1"`. `model:"auto"` routes to the best/cheapest live vendor; pin `"deepseek-chat"`/`"gpt-4o-mini"` when you need to.
+- **Fintech Event Semantic Search:** Every response carries cost/vendor in the extra `infrai` field + `X-Infrai-*` headers; pick the cheapest model that works and watch `GET /v1/account/usage`.
+
+## FAQ
+
+**Do I need anything besides `INFRAI_API_KEY`?**  
+No — `python3` and the key. `src/fintech_search/infrai_gateway.py` wraps the call in an ordinary HTTPS request, so there is no SDK to install or keep in sync. For a payment risk search example that is the entire dependency story.
