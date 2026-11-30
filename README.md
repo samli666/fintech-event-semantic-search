@@ -58,3 +58,6 @@ Quick start is above. For a real deployment you'll also need: The details below 
 
 **Do I need anything besides `INFRAI_API_KEY`?**  
 No — `python3` and the key. `src/fintech_search/infrai_gateway.py` wraps the call in an ordinary HTTPS request, so there is no SDK to install or keep in sync. For a payment risk search example that is the entire dependency story.
+
+**Can I pin one model instead of letting it route?**  
+Yes — pass the model name instead of `auto`. Routing is a convenience; every response still reports which vendor served it.
